@@ -38,11 +38,19 @@ I numeri di riga del report si riferiscono al commit `009503b`: nei file modific
 - [x] **A4** Configurazione release Android non pubblicabile. Fatto per la parte di codice, commit `e5aca46`, `4a6619a`, `2c8e484`.
   - Fatto (`e5aca46`): firma release da `android/key.properties`, con ripiego sulla chiave debug e avviso.
   - Fatto (`4a6619a`): `applicationId` e `namespace` sono `com.izshowtime.tracker` e `MainActivity.kt` è nel nuovo package. L'app è un'installazione diversa da quelle `com.example.iz_show_time_tracker`.
-  - Fatto (`2c8e484`): workflow `.github/workflows/android-release.yml`, che sui tag `v*` e a mano costruisce un App Bundle firmato e lo allega alla run. L'upload su Google Play resta manuale.
+  - Fatto (`2c8e484`): workflow `.github/workflows/android-release.yml`, che sui tag `v*` e a mano costruisce un App Bundle firmato e lo allega alla run.
+  - Fatto: lo stesso workflow carica l'AAB su Google Play (traccia `internal` di default), come `ios-release.yml` con TestFlight. Il `versionCode` vale `run_number` + `ANDROID_VERSION_CODE_OFFSET` (default 100).
   - Azioni manuali dello sviluppatore:
     - [ ] creare il keystore di upload;
     - [ ] creare `android/key.properties` in locale, con le chiavi `storeFile`, `storePassword`, `keyAlias`, `keyPassword`;
-    - [ ] aggiungere al repository i secret `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, oltre a `TMDB_API_KEY` (già usato dal workflow iOS).
+    - [ ] aggiungere al repository i secret `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`, oltre a `TMDB_API_KEY` (già usato dal workflow iOS);
+    - [ ] caricare a mano il primo AAB da Play Console, con Play App Signing attivo (l'API non crea l'app);
+    - [x] creare un service account Google Cloud con la Google Play Android Developer API abilitata;
+    - [ ] configurare Workload Identity Federation per il repository (pool e provider OIDC GitHub, ruolo `roles/iam.workloadIdentityUser` sul service account). La policy `iam.disableServiceAccountKeyCreation` blocca le chiavi JSON, quindi l'autenticazione è senza chiave;
+    - [ ] aggiungere le variabili di repository `GCP_WORKLOAD_IDENTITY_PROVIDER` (nome completo del provider) e `GCP_SERVICE_ACCOUNT` (email del service account);
+    - [ ] invitare l'email del service account in Play Console con i permessi di release;
+    - [ ] se l'app non è mai stata pubblicata, impostare la variabile di repository `PLAY_RELEASE_STATUS=draft`;
+    - [ ] se il `versionCode` più alto già caricato supera `run_number + 100`, alzare la variabile `ANDROID_VERSION_CODE_OFFSET`.
 
 ## Medio
 

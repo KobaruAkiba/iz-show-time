@@ -1,5 +1,7 @@
-# Build a signed Android App Bundle and attach it to the workflow run.
-# Uploading to Google Play is manual.
+# Build a signed Android App Bundle and upload it to Google Play.
+#
+# Prerequisite: upload the first AAB manually from Play Console (the API
+# cannot create the app).
 #
 # Required GitHub secrets:
 #   TMDB_API_KEY
@@ -7,17 +9,53 @@
 #   ANDROID_KEYSTORE_PASSWORD
 #   ANDROID_KEY_ALIAS
 #   ANDROID_KEY_PASSWORD
+#
+# Google Play auth is keyless, via Workload Identity Federation.
+#
+# Required repository variables:
+#   GCP_WORKLOAD_IDENTITY_PROVIDER  full provider resource name:
+#     projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
+#   GCP_SERVICE_ACCOUNT             service account email, invited in Play
+#                                   Console with release permissions
+#
+# Optional repository variables:
+#   ANDROID_VERSION_CODE_OFFSET  added to the run number (default 100)
+#   PLAY_TRACK                   track for tag pushes (default internal)
+#   PLAY_RELEASE_STATUS          status for tag pushes (default completed)
 
 name: Android Release
 
 on:
   workflow_dispatch:
+    inputs:
+      upload_to_play:
+        description: Upload the AAB to Google Play after building
+        type: boolean
+        default: true
+      track:
+        description: Google Play track
+        type: choice
+        default: internal
+        options:
+          - internal
+          - alpha
+          - beta
+          - production
+      release_status:
+        description: Release status (draft only while the app is unpublished)
+        type: choice
+        default: completed
+        options:
+          - completed
+          - draft
   push:
     tags:
       - 'v*'
 
 permissions:
   contents: read
+  # Required to mint the OIDC token for Workload Identity Federation.
+  id-token: write
 
 concurrency:
   group: android-release-${{ github.ref }}
@@ -25,13 +63,17 @@ concurrency:
 
 jobs:
   build-android:
-    name: Build signed AAB
+    name: Build & upload AAB
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     env:
+      PACKAGE_NAME: com.izshowtime.tracker
       # Keep in sync with ci.yml and ios-release.yml.
       FLUTTER_VERSION: '3.44.0'
+      # Tag pushes have no inputs: fall back to repository variables.
+      PLAY_TRACK: ${{ inputs.track || vars.PLAY_TRACK || 'internal' }}
+      PLAY_RELEASE_STATUS: ${{ inputs.release_status || vars.PLAY_RELEASE_STATUS || 'completed' }}
 
     steps:
       - name: Checkout
@@ -80,12 +122,42 @@ jobs:
             echo "keyPassword=$ANDROID_KEY_PASSWORD"
           } > android/key.properties
 
+      # Checked before the build so missing config does not waste a full build.
+      - name: Check Play service account
+        if: ${{ github.event_name == 'push' || inputs.upload_to_play }}
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          for name in GCP_WORKLOAD_IDENTITY_PROVIDER GCP_SERVICE_ACCOUNT; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository variable $name"
+              exit 1
+            fi
+          done
+          echo "Uploading to track '$PLAY_TRACK' with status '$PLAY_RELEASE_STATUS'"
+
+      # Play rejects a versionCode not greater than any already uploaded:
+      # the offset keeps run numbers above the codes shipped from pubspec.
       - name: Build App Bundle
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          ANDROID_VERSION_CODE_OFFSET: ${{ vars.ANDROID_VERSION_CODE_OFFSET }}
         run: |
           set -euo pipefail
+
+          OFFSET="${ANDROID_VERSION_CODE_OFFSET:-100}"
+          if ! [[ "$OFFSET" =~ ^[0-9]+$ ]]; then
+            echo "::error::ANDROID_VERSION_CODE_OFFSET must be a non-negative integer, got '$OFFSET'"
+            exit 1
+          fi
+          # 10# forces base 10: a leading zero would otherwise mean octal.
+          VERSION_CODE=$(( GITHUB_RUN_NUMBER + 10#$OFFSET ))
+          echo "versionCode=$VERSION_CODE"
+
           flutter build appbundle --release \
+            --build-number="$VERSION_CODE" \
             --dart-define="TMDB_API_KEY=${TMDB_API_KEY}"
 
       - name: Upload App Bundle
@@ -94,6 +166,44 @@ jobs:
           name: app-release-aab
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
+          retention-days: 14
+
+      # mapping.txt exists only when R8 minification is enabled.
+      # The action skips the deobfuscation upload when mappingFile is empty.
+      - name: Locate R8 mapping file
+        id: mapping
+        if: ${{ github.event_name == 'push' || inputs.upload_to_play }}
+        run: |
+          set -euo pipefail
+          MAPPING=build/app/outputs/mapping/release/mapping.txt
+          if [ -f "$MAPPING" ]; then
+            echo "mapping=$MAPPING" >> "$GITHUB_OUTPUT"
+          else
+            echo "No mapping file found; skipping deobfuscation upload"
+            echo "mapping=" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Impersonates GCP_SERVICE_ACCOUNT, the identity invited in Play Console.
+      # The credentials file it writes is removed by the action's post step.
+      - name: Authenticate to Google Cloud
+        id: gcp-auth
+        if: ${{ github.event_name == 'push' || inputs.upload_to_play }}
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      # The action ignores ADC: pass the generated credentials file explicitly.
+      - name: Upload to Google Play
+        if: ${{ github.event_name == 'push' || inputs.upload_to_play }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: ${{ steps.gcp-auth.outputs.credentials_file_path }}
+          packageName: ${{ env.PACKAGE_NAME }}
+          releaseFiles: build/app/outputs/bundle/release/app-release.aab
+          track: ${{ env.PLAY_TRACK }}
+          status: ${{ env.PLAY_RELEASE_STATUS }}
+          mappingFile: ${{ steps.mapping.outputs.mapping }}
 
       - name: Remove signing material
         if: always()
