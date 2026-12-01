@@ -36,6 +36,9 @@ class _TwoEpisodeStubTmdbService extends TmdbService {
   /// Episodes per show id, when not two.
   final Map<int, int> episodeCount;
 
+  /// Ids of the shows whose episodes were requested, in request order.
+  final List<int> requestedShowIds = [];
+
   @override
   Future<TvShowSummary?> getTvShowSummary(
     int tvId, {
@@ -50,6 +53,7 @@ class _TwoEpisodeStubTmdbService extends TmdbService {
     required int seasonNumber,
     bool forceRefresh = false,
   }) async {
+    requestedShowIds.add(tvId);
     if (interruptedShowIds.contains(tvId)) {
       throw StateError('run interrupted');
     }
@@ -185,6 +189,60 @@ void main() {
         (count: 5, silent: true),
       ]);
       expect(outbox.resumeAfterShowId, 2);
+    });
+
+    group('deadline', () {
+      final t0 = DateTime(2026, 12, 1, 12);
+      final deadline = t0.add(const Duration(seconds: 20));
+      final threeShows = UserDataSnapshot(
+        catalogue: [
+          for (var id = 1; id <= 3; id++)
+            TvShow(id: id, title: 'Show $id', tags: const [kFollowedTag]),
+        ],
+        watchHistory: snapshot.watchHistory.take(3).toList(),
+        newEpisodeAlerts: const [],
+        appInForeground: false,
+        notifiedEpisodeIds: const {},
+      );
+
+      /// A clock that advances 15 s on every call: 15 s, 30 s, 45 s...
+      DateTime Function() steppingClock() {
+        var calls = 0;
+        return () => t0.add(Duration(seconds: 15 * ++calls));
+      }
+
+      test('stops starting new blocks after the deadline', () async {
+        final tmdb = _TwoEpisodeStubTmdbService();
+
+        await EpisodeCheckService.checkAndStore(
+          snapshot: threeShows,
+          tmdbService: tmdb,
+          outbox: outbox,
+          notify: (_, {required silent}) async => true,
+          blockSize: 1,
+          deadline: deadline,
+          clock: steppingClock(),
+        );
+
+        expect(outbox.resumeAfterShowId, 1);
+        expect(tmdb.requestedShowIds, [1]);
+      });
+
+      test('without a deadline checks every block', () async {
+        final tmdb = _TwoEpisodeStubTmdbService();
+
+        await EpisodeCheckService.checkAndStore(
+          snapshot: threeShows,
+          tmdbService: tmdb,
+          outbox: outbox,
+          notify: (_, {required silent}) async => true,
+          blockSize: 1,
+          clock: steppingClock(),
+        );
+
+        expect(outbox.resumeAfterShowId, 3);
+        expect(tmdb.requestedShowIds, [1, 2, 3]);
+      });
     });
 
     test('stores the kind of task that ran the check', () async {

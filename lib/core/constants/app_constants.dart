@@ -20,6 +20,11 @@ class AppConstants {
   /// cut short by the OS keeps what the completed blocks found.
   static const int episodeCheckBlockSize = 8;
 
+  /// Time a periodic background check may spend starting new blocks. iOS
+  /// gives a `BGAppRefreshTask` about 30 s and the plugin does not complete
+  /// the task on expiration, so overrunning ends the app and cuts future runs.
+  static const Duration periodicBackgroundCheckBudget = Duration(seconds: 20);
+
   /// Waits before retrying a request that timed out or could not connect.
   /// Short, so going offline is still reported within a couple of seconds.
   static const List<Duration> connectionRetryDelays = [

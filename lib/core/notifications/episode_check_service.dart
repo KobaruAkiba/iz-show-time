@@ -61,6 +61,9 @@ class EpisodeCheckService {
           silent: silent,
         ),
         taskKind: taskKind,
+        deadline: taskKind == BackgroundTaskKind.periodic
+            ? DateTime.now().add(AppConstants.periodicBackgroundCheckBudget)
+            : null,
       );
     } finally {
       await outbox.close();
@@ -74,6 +77,10 @@ class EpisodeCheckService {
   /// the completed blocks found is kept, shows not reached keep their previous
   /// alert, and the next run resumes after the last show checked.
   ///
+  /// No new block starts once [clock] reaches [deadline] (when given): the run
+  /// ends cleanly and the rotation by `resumeAfterShowId` picks up the
+  /// remaining shows at the next run.
+  ///
   /// [taskKind] is stored with each save for the diagnostics in Settings.
   @visibleForTesting
   static Future<void> checkAndStore({
@@ -83,6 +90,8 @@ class EpisodeCheckService {
     required NewEpisodesNotifier notify,
     int blockSize = AppConstants.episodeCheckBlockSize,
     BackgroundTaskKind? taskKind,
+    DateTime? deadline,
+    DateTime Function() clock = DateTime.now,
   }) async {
     final shows = rotateShowsAfter(
       [
@@ -140,6 +149,7 @@ class EpisodeCheckService {
     // replace its text silently.
     var alertedThisRun = false;
     for (var start = 0; start < shows.length; start += blockSize) {
+      if (deadline != null && !clock().isBefore(deadline)) break;
       final block = shows.sublist(
         start,
         (start + blockSize).clamp(0, shows.length),
