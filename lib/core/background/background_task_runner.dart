@@ -74,14 +74,24 @@ class BackgroundTaskRunner {
 
     try {
       await NetworkFeedback.runSilent(() async {
+        // Continue Watching goes first and each step is isolated: a failing
+        // trending fetch (e.g. network not ready) must not skip the refresh.
+        await _runGuarded('new episodes refresh', _refreshNewEpisodesInApp);
         if (_shouldRefreshTrending()) {
-          await _checkTrending();
+          await _runGuarded('trending check', _checkTrending);
         }
-        await _refreshNewEpisodesInApp();
       });
     } catch (_) {
     } finally {
       _cycleInProgress = false;
+    }
+  }
+
+  Future<void> _runGuarded(String label, Future<void> Function() step) async {
+    try {
+      await step();
+    } catch (error) {
+      debugPrint('BackgroundTaskRunner: $label failed: $error');
     }
   }
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iz_show_time_tracker/core/background/background_task_runner.dart';
 import 'package:iz_show_time_tracker/core/constants/app_constants.dart';
+import 'package:iz_show_time_tracker/core/network/api_error.dart';
 import 'package:iz_show_time_tracker/data/models/catalogue_item.dart';
 import 'package:iz_show_time_tracker/data/services/tmdb_service.dart';
 
@@ -14,6 +15,16 @@ class _OfflineTrendingTmdbService extends TmdbService {
     bool forceRefresh = false,
   }) async =>
       const [];
+}
+
+class _ThrowingTrendingTmdbService extends TmdbService {
+  _ThrowingTrendingTmdbService() : super(cacheManager: null);
+
+  @override
+  Future<List<CatalogueItem>> getTrendingAll({
+    bool forceRefresh = false,
+  }) async =>
+      throw const ApiException(ApiErrorType.networkError, 'offline');
 }
 
 /// Lets the unawaited cycle started by [BackgroundTaskRunner.start] finish.
@@ -39,6 +50,18 @@ void main() {
     );
     await _settle();
   }
+
+  group('BackgroundTaskRunner.start', () {
+    test('refreshes Continue Watching even when trending fails', () async {
+      await runner.start(
+        tmdbService: _ThrowingTrendingTmdbService(),
+        onForegroundRefresh: () async => refreshCount++,
+      );
+      await _settle();
+
+      expect(refreshCount, 1);
+    });
+  });
 
   group('BackgroundTaskRunner.onAppResumed', () {
     test('is a no-op before start', () async {
