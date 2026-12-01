@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iz_show_time_tracker/core/network/api_error.dart';
+import 'package:iz_show_time_tracker/core/notifications/scheduled/scheduled_episode_record.dart';
 import 'package:iz_show_time_tracker/core/notifications/new_episode_checker.dart';
 import 'package:iz_show_time_tracker/data/models/catalogue_item.dart';
 import 'package:iz_show_time_tracker/data/models/episode_model.dart';
@@ -97,6 +98,15 @@ class FakeEpisodeCheckStore implements UserDataStore {
   Future<void> saveNotifiedEpisodeIds(Set<int> episodeIds) async {
     notifiedEpisodeIds = Set<int>.from(episodeIds);
   }
+
+  @override
+  Future<List<ScheduledEpisodeRecord>> loadScheduledEpisodeRecords() async =>
+      const [];
+
+  @override
+  Future<void> saveScheduledEpisodeRecords(
+    List<ScheduledEpisodeRecord> records,
+  ) async {}
 
   @override
   Future<BackgroundCheckResult?> loadBackgroundCheckResult() async => null;

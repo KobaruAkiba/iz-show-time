@@ -5,6 +5,7 @@ import 'package:hive_ce_flutter/hive_flutter.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/constants/storage_constants.dart';
+import '../../core/notifications/scheduled/scheduled_episode_record.dart';
 import '../models/catalogue_item.dart';
 import '../models/new_episode_alert.dart';
 import '../models/watch_record.dart';
@@ -19,6 +20,9 @@ class UserDataSnapshot {
   final List<NewEpisodeAlert> newEpisodeAlerts;
   final bool appInForeground;
   final Set<int> notifiedEpisodeIds;
+
+  /// Episodes already scheduled with the OS: the background check skips them.
+  final Set<int> scheduledEpisodeIds;
   final DateTime? lastEpisodeCheckAt;
   final DateTime? appLeftForegroundAt;
   final DateTime? appForegroundHeartbeatAt;
@@ -29,6 +33,7 @@ class UserDataSnapshot {
     required this.newEpisodeAlerts,
     required this.appInForeground,
     required this.notifiedEpisodeIds,
+    this.scheduledEpisodeIds = const {},
     this.lastEpisodeCheckAt,
     this.appLeftForegroundAt,
     this.appForegroundHeartbeatAt,
@@ -117,6 +122,10 @@ class HiveUserDataStore implements UserDataStore {
         newEpisodeAlerts: await store.loadNewEpisodeAlerts(),
         appInForeground: await store.loadAppInForeground(),
         notifiedEpisodeIds: await store.loadNotifiedEpisodeIds(),
+        scheduledEpisodeIds: {
+          for (final record in await store.loadScheduledEpisodeRecords())
+            record.episodeId,
+        },
         lastEpisodeCheckAt: await store.loadLastEpisodeCheckAt(),
         appLeftForegroundAt: await store.loadAppLeftForegroundAt(),
         appForegroundHeartbeatAt: await store.loadAppForegroundHeartbeatAt(),
@@ -547,6 +556,38 @@ class HiveUserDataStore implements UserDataStore {
   }
 
   @override
+  Future<List<ScheduledEpisodeRecord>> loadScheduledEpisodeRecords() async {
+    await open();
+    final raw = metaBox.get(StorageConstants.scheduledEpisodeNotificationsKey);
+    if (raw is! String || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final entry in decoded)
+          ScheduledEpisodeRecord.fromJson(
+            Map<String, dynamic>.from(entry as Map),
+          ),
+      ];
+    } catch (_) {
+      // One unreadable entry invalidates the list: the next reschedule
+      // rebuilds it from the OS pending set.
+      return const [];
+    }
+  }
+
+  @override
+  Future<void> saveScheduledEpisodeRecords(
+    List<ScheduledEpisodeRecord> records,
+  ) async {
+    await open();
+    await metaBox.put(
+      StorageConstants.scheduledEpisodeNotificationsKey,
+      jsonEncode([for (final record in records) record.toJson()]),
+    );
+  }
+
+  @override
   Future<BackgroundCheckResult?> loadBackgroundCheckResult() =>
       BackgroundCheckOutbox.read();
 
@@ -690,6 +731,7 @@ class HiveUserDataStore implements UserDataStore {
     await metaBox.delete(StorageConstants.appLeftForegroundAtKey);
     await metaBox.delete(StorageConstants.appForegroundHeartbeatAtKey);
     await metaBox.delete(StorageConstants.notifiedEpisodeIdsKey);
+    await metaBox.delete(StorageConstants.scheduledEpisodeNotificationsKey);
     await metaBox.delete(
       StorageConstants.notificationPermissionPrePromptShownKey,
     );

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:iz_show_time_tracker/core/constants/storage_constants.dart';
+import 'package:iz_show_time_tracker/core/notifications/scheduled/scheduled_episode_record.dart';
 import 'package:iz_show_time_tracker/data/models/catalogue_item.dart';
 import 'package:iz_show_time_tracker/data/models/new_episode_alert.dart';
 import 'package:iz_show_time_tracker/data/models/watch_record.dart';
@@ -323,6 +324,68 @@ void main() {
       final loaded = await store.loadCatalogue();
       expect(loaded.map((item) => item.title).toSet(),
           {'Legacy Show', 'Legacy Film'});
+    });
+
+    group('scheduled episode records', () {
+      final records = [
+        ScheduledEpisodeRecord(
+          episodeId: 11,
+          showId: 1,
+          fireAt: DateTime(2026, 12, 3, 18),
+        ),
+        ScheduledEpisodeRecord(
+          episodeId: 12,
+          showId: 2,
+          fireAt: DateTime(2026, 12, 4, 18),
+        ),
+      ];
+
+      test('saves and loads scheduled episode records', () async {
+        await store.saveScheduledEpisodeRecords(records);
+
+        final loaded = await store.loadScheduledEpisodeRecords();
+
+        expect(loaded.map((r) => r.toJson()), records.map((r) => r.toJson()));
+      });
+
+      test('corrupt scheduled records load as empty', () async {
+        await store.metaBox
+            .put(StorageConstants.scheduledEpisodeNotificationsKey, 'not json');
+
+        expect(await store.loadScheduledEpisodeRecords(), isEmpty);
+      });
+
+      test('clear all data drops scheduled records', () async {
+        await store.saveScheduledEpisodeRecords(records);
+
+        await store.clearAll();
+
+        expect(await store.loadScheduledEpisodeRecords(), isEmpty);
+      });
+
+      test('backup export does not include scheduled records', () async {
+        await store.saveScheduledEpisodeRecords(records);
+
+        final backup = await store.exportBackupData();
+        final backupMeta = Map<String, dynamic>.from(backup['meta'] as Map);
+
+        expect(
+          backupMeta.containsKey(
+            StorageConstants.scheduledEpisodeNotificationsKey,
+          ),
+          isFalse,
+        );
+      });
+
+      test('readSnapshot exposes the scheduled episode ids', () async {
+        await store.saveScheduledEpisodeRecords(records);
+        await store.flush();
+        await store.close();
+
+        final snapshot = await HiveUserDataStore.readSnapshot();
+
+        expect(snapshot!.scheduledEpisodeIds, {11, 12});
+      });
     });
 
     test('readSnapshot copies user data without owning the boxes', () async {

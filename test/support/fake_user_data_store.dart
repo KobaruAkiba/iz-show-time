@@ -1,3 +1,4 @@
+import 'package:iz_show_time_tracker/core/notifications/scheduled/scheduled_episode_record.dart';
 import 'package:iz_show_time_tracker/data/models/catalogue_item.dart';
 import 'package:iz_show_time_tracker/data/models/new_episode_alert.dart';
 import 'package:iz_show_time_tracker/data/models/watch_record.dart';
@@ -205,6 +206,19 @@ class FakeUserDataStore implements UserDataStore {
     notifiedEpisodeIds = Set<int>.from(episodeIds);
   }
 
+  List<ScheduledEpisodeRecord> scheduledRecords = [];
+
+  @override
+  Future<List<ScheduledEpisodeRecord>> loadScheduledEpisodeRecords() async =>
+      List<ScheduledEpisodeRecord>.from(scheduledRecords);
+
+  @override
+  Future<void> saveScheduledEpisodeRecords(
+    List<ScheduledEpisodeRecord> records,
+  ) async {
+    scheduledRecords = List<ScheduledEpisodeRecord>.from(records);
+  }
+
   BackgroundCheckResult? backgroundCheckResult;
 
   @override
@@ -261,6 +275,7 @@ class FakeUserDataStore implements UserDataStore {
     alerts = [];
     lastEpisodeCheckAt = null;
     notifiedEpisodeIds = {};
+    scheduledRecords = [];
     notificationPermissionPrePromptShown = false;
     lastTmdbCachePurgeAt = null;
   }

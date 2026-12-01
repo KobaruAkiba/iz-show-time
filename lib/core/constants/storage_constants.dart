@@ -23,6 +23,10 @@ class StorageConstants {
   static const String appForegroundHeartbeatAtKey =
       'app_foreground_heartbeat_at';
   static const String notifiedEpisodeIdsKey = 'notified_episode_ids';
+
+  /// Episode notifications handed to the OS. Device-local: never backed up.
+  static const String scheduledEpisodeNotificationsKey =
+      'scheduled_episode_notifications';
   static const String notificationPermissionPrePromptShownKey =
       'notification_permission_pre_prompt_shown';
   static const String themeModeKey = 'theme_mode';

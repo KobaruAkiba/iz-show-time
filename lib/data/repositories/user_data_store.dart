@@ -1,3 +1,4 @@
+import '../../core/notifications/scheduled/scheduled_episode_record.dart';
 import '../models/catalogue_item.dart';
 import '../models/new_episode_alert.dart';
 import '../models/watch_record.dart';
@@ -48,6 +49,13 @@ abstract class UserDataStore implements WatchlistStore {
   Future<Set<int>> loadNotifiedEpisodeIds();
 
   Future<void> saveNotifiedEpisodeIds(Set<int> episodeIds);
+
+  /// Episode notifications currently scheduled with the OS.
+  Future<List<ScheduledEpisodeRecord>> loadScheduledEpisodeRecords();
+
+  Future<void> saveScheduledEpisodeRecords(
+    List<ScheduledEpisodeRecord> records,
+  );
 
   /// Latest result left by the background episode check, if any.
   Future<BackgroundCheckResult?> loadBackgroundCheckResult();
