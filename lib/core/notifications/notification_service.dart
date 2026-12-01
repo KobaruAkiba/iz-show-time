@@ -2,16 +2,23 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import '../../data/repositories/user_data_store.dart';
 import '../../l10n/l10n.dart';
 import 'new_episodes_notification_text.dart';
 import 'new_episodes_summary.dart';
 import 'notification_permission_preprompt.dart';
+import 'scheduled/scheduled_episode_policy.dart';
+import 'scheduled/scheduled_notification_gateway.dart';
+import 'scheduled/upcoming_episode.dart';
 
 /// Sends local system notifications for newly detected TV episodes.
-/// Called only from native background scheduling, not while the app is open.
-class NotificationService {
+///
+/// The summary notification is posted from native background scheduling. The
+/// app also schedules per-episode notifications from the UI isolate, so the OS
+/// delivers them on the air date without running app code.
+class NotificationService implements ScheduledNotificationGateway {
   static final NotificationService _instance = NotificationService._internal();
 
   factory NotificationService() => _instance;
@@ -71,9 +78,24 @@ class NotificationService {
     );
   }
 
+  /// Zone handed to the plugin for scheduled dates. Named 'UTC' because iOS
+  /// and Android both recognise it, unlike the 'Etc/UTC' of `tz.UTC`; no tz
+  /// database is needed.
   @visibleForTesting
-  static bool isNewEpisodesResponse(NotificationResponse response) =>
-      response.id == _newEpisodesNotificationId;
+  static final tz.Location scheduleLocation = tz.Location(
+    'UTC',
+    [tz.minTime],
+    [0],
+    [tz.TimeZone.UTC],
+  );
+
+  @visibleForTesting
+  static bool isNewEpisodesResponse(NotificationResponse response) {
+    final id = response.id;
+    if (id == null) return false;
+    return id == _newEpisodesNotificationId ||
+        isScheduledEpisodeNotificationId(id);
+  }
 
   /// Whether the OS currently lets the app post notifications.
   Future<bool> areNotificationsEnabled() {
@@ -171,23 +193,7 @@ class NotificationService {
     final title = l10n.notificationTitle;
     final body = newEpisodesNotificationBody(l10n, summary);
 
-    final details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        _channelId,
-        l10n.notificationChannelName,
-        channelDescription: l10n.notificationChannelDescription,
-        importance: Importance.high,
-        priority: Priority.high,
-        playSound: true,
-        silent: silent,
-        // Expanded, the notification shows every show named in the body.
-        styleInformation: BigTextStyleInformation(body),
-      ),
-      iOS: DarwinNotificationDetails(presentSound: !silent),
-      macOS: DarwinNotificationDetails(presentSound: !silent),
-      linux: const LinuxNotificationDetails(),
-      windows: const WindowsNotificationDetails(),
-    );
+    final details = _notificationDetails(l10n, body: body, silent: silent);
 
     try {
       if (!await areNotificationsEnabled()) return false;
@@ -203,6 +209,91 @@ class NotificationService {
         'Failed to show new episodes notification: $error\n$stackTrace',
       );
       return false;
+    }
+  }
+
+  /// Same channel and look for the summary and the scheduled notifications.
+  NotificationDetails _notificationDetails(
+    AppLocalizations l10n, {
+    required String body,
+    bool silent = false,
+  }) {
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        _channelId,
+        l10n.notificationChannelName,
+        channelDescription: l10n.notificationChannelDescription,
+        importance: Importance.high,
+        priority: Priority.high,
+        playSound: true,
+        silent: silent,
+        // Expanded, the notification shows the whole body.
+        styleInformation: BigTextStyleInformation(body),
+      ),
+      iOS: DarwinNotificationDetails(presentSound: !silent),
+      macOS: DarwinNotificationDetails(presentSound: !silent),
+      linux: const LinuxNotificationDetails(),
+      windows: const WindowsNotificationDetails(),
+    );
+  }
+
+  @override
+  Future<Set<int>> pendingScheduledIds() async {
+    if (!_initialized) return const {};
+
+    try {
+      final pending = await _plugin.pendingNotificationRequests();
+      return {
+        for (final request in pending)
+          if (isScheduledEpisodeNotificationId(request.id)) request.id,
+      };
+    } catch (error, stackTrace) {
+      debugPrint('Failed to list scheduled notifications: $error\n$stackTrace');
+      return const {};
+    }
+  }
+
+  @override
+  Future<bool> scheduleEpisode(UpcomingEpisode episode, DateTime fireAt) async {
+    if (!_initialized) return false;
+
+    final l10n = AppL10n.current;
+    final body = l10n.scheduledEpisodeNotificationBody(
+      episode.showTitle,
+      episode.seasonNumber,
+      episode.episodeNumber,
+    );
+
+    try {
+      await _plugin.zonedSchedule(
+        id: scheduledEpisodeNotificationId(episode.episodeId),
+        title: l10n.scheduledEpisodeNotificationTitle,
+        body: body,
+        // The instant is absolute: UTC avoids needing the tz database.
+        scheduledDate: tz.TZDateTime.from(fireAt, scheduleLocation),
+        notificationDetails: _notificationDetails(l10n, body: body),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      );
+      return true;
+    } catch (error, stackTrace) {
+      debugPrint(
+        'Failed to schedule episode ${episode.episodeId}: $error\n$stackTrace',
+      );
+      return false;
+    }
+  }
+
+  @override
+  Future<void> cancelScheduled(int notificationId) async {
+    if (!_initialized) return;
+
+    try {
+      await _plugin.cancel(id: notificationId);
+    } catch (error, stackTrace) {
+      debugPrint(
+        'Failed to cancel scheduled notification $notificationId: '
+        '$error\n$stackTrace',
+      );
     }
   }
 

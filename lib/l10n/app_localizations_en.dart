@@ -734,6 +734,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get scheduledEpisodeNotificationTitle => 'New episode today';
+
+  @override
+  String scheduledEpisodeNotificationBody(
+      String showTitle, int season, int episode) {
+    return '$showTitle · S$season E$episode';
+  }
+
+  @override
   String get settingsNotifications => 'Notifications';
 
   @override

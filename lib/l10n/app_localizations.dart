@@ -1289,6 +1289,19 @@ abstract class AppLocalizations {
   String notificationBodyManyShows(
       int count, String first, String second, int others);
 
+  /// No description provided for @scheduledEpisodeNotificationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'New episode today'**
+  String get scheduledEpisodeNotificationTitle;
+
+  /// No description provided for @scheduledEpisodeNotificationBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{showTitle} · S{season} E{episode}'**
+  String scheduledEpisodeNotificationBody(
+      String showTitle, int season, int episode);
+
   /// No description provided for @settingsNotifications.
   ///
   /// In en, this message translates to:

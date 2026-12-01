@@ -415,6 +415,15 @@
       "others": {"type": "int"}
     }
   },
+  "scheduledEpisodeNotificationTitle": "New episode today",
+  "scheduledEpisodeNotificationBody": "{showTitle} · S{season} E{episode}",
+  "@scheduledEpisodeNotificationBody": {
+    "placeholders": {
+      "showTitle": {"type": "String"},
+      "season": {"type": "int"},
+      "episode": {"type": "int"}
+    }
+  },
   "settingsNotifications": "Notifications",
   "settingsNotificationsTitle": "Episode alerts",
   "settingsNotificationsOn": "On. You are alerted when a followed show airs a new episode.",
