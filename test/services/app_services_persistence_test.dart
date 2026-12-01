@@ -23,14 +23,16 @@ class StubTmdbService extends TmdbService {
 
   final int seasonCount;
   final Map<int, List<EpisodeModel>> episodesBySeason;
-  int summaryCallCount = 0;
+
+  /// Network-bound lookups only: the scheduled notifications read the cache.
+  int forcedSummaryCallCount = 0;
 
   @override
   Future<TvShowSummary?> getTvShowSummary(
     int tvId, {
     bool forceRefresh = false,
   }) async {
-    summaryCallCount++;
+    if (forceRefresh) forcedSummaryCallCount++;
     return TvShowSummary(numberOfSeasons: seasonCount);
   }
 
@@ -700,14 +702,14 @@ void main() {
       });
       await appServices.addEpisodeToCatalogue(show: show, episode: episode2);
       final tmdb = appServices.tmdbService as StubTmdbService;
-      tmdb.summaryCallCount = 0;
+      tmdb.forcedSummaryCallCount = 0;
 
       await Future.wait([
         appServices.refreshNewEpisodeAlertsFromNetwork(),
         appServices.refreshNewEpisodeAlertsFromNetwork(),
       ]);
 
-      expect(tmdb.summaryCallCount, 1);
+      expect(tmdb.forcedSummaryCallCount, 1);
     });
 
     test(

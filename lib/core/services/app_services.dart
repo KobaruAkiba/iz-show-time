@@ -9,6 +9,9 @@ import '../background/background_task_runner.dart';
 import '../constants/storage_constants.dart';
 import '../network/api_error.dart';
 import '../network/network_feedback.dart';
+import '../notifications/notification_service.dart';
+import '../notifications/scheduled/scheduled_episode_notifier.dart';
+import '../notifications/scheduled/scheduled_notification_gateway.dart';
 import '../theme/app_theme.dart';
 import 'bookmark_only_shows_migration.dart';
 import 'catalogue_index.dart';
@@ -53,6 +56,19 @@ class AppServices {
   @visibleForTesting
   set tmdbService(TmdbService service) => _tmdbService = service;
 
+  ScheduledNotificationGateway? _scheduledNotificationGateway;
+
+  /// OS scheduling of episode notifications; the real plugin by default.
+  ScheduledNotificationGateway get scheduledNotificationGateway =>
+      _scheduledNotificationGateway ??= NotificationService();
+
+  @visibleForTesting
+  set scheduledNotificationGateway(ScheduledNotificationGateway gateway) {
+    _scheduledNotificationGateway = gateway;
+    // Rebuilt on next use with the new gateway.
+    _scheduledNotifier = null;
+  }
+
   final BackgroundTaskRunner backgroundTaskRunner = BackgroundTaskRunner();
 
   /// Empties the on-disk image cache; part of the TMDB cache purge.
@@ -68,6 +84,21 @@ class AppServices {
     userDataStore: () => userDataStore,
     flushIfIdle: _maybeFlush,
   );
+
+  ScheduledEpisodeNotifier? _scheduledNotifier;
+
+  /// One instance, so concurrent reschedules coalesce.
+  ScheduledEpisodeNotifier get _scheduledEpisodes =>
+      _scheduledNotifier ??= ScheduledEpisodeNotifier(
+        tmdbService: () => tmdbService,
+        followedShows: () => _catalogue.followedTvShows,
+        watchedEpisodeIds: () => {
+          for (final record in _history.records)
+            if (!record.isFilm && record.episodeId != null) record.episodeId!,
+        },
+        userDataStore: () => userDataStore,
+        gateway: scheduledNotificationGateway,
+      );
 
   /// Titles saved to watch later; only [addToCatalogue] moves them into the
   /// catalogue.
@@ -243,6 +274,7 @@ class AppServices {
       await _removeWatchHistoryForMedia(item);
       if (item.isTvShow) {
         await _alerts.removeForShow(item.id);
+        unawaited(_rescheduleEpisodeNotifications());
       }
     });
   }
@@ -272,6 +304,7 @@ class AppServices {
       await _alerts.refresh(forShowId: id);
     } else {
       await _alerts.removeForShow(id);
+      unawaited(_rescheduleEpisodeNotifications());
     }
   }
 
@@ -513,6 +546,7 @@ class AppServices {
       _history.add(record);
       await _persistWatchRecords([record]);
       _alerts.removeForEpisode(episode.id);
+      unawaited(_rescheduleEpisodeNotifications());
       await _alerts.refresh(forShowId: show.id);
       return record;
     });
@@ -664,8 +698,21 @@ class AppServices {
       _alerts.importBackgroundCheckResult();
 
   /// Foreground network refresh of followed-show alerts (no system notify).
-  Future<void> refreshNewEpisodeAlertsFromNetwork() =>
-      _alerts.refresh(forceRefresh: true);
+  ///
+  /// Also reconciles the scheduled episode notifications: the alert refresh
+  /// has just warmed the TMDB cache they read.
+  Future<void> refreshNewEpisodeAlertsFromNetwork() async {
+    await _alerts.refresh(forceRefresh: true);
+    await _rescheduleEpisodeNotifications();
+  }
+
+  /// Reschedules, then flushes the records it saved. Callers that must not
+  /// wait run it with `unawaited`: it outlives their own deferred flush, so
+  /// it has to flush by itself.
+  Future<void> _rescheduleEpisodeNotifications() async {
+    await _scheduledEpisodes.reschedule();
+    await _maybeFlush();
+  }
 
   Future<void> _removeWatchHistoryForMedia(CatalogueItem item) async {
     final key = item.mediaKey;

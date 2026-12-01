@@ -367,6 +367,54 @@ void main() {
       expect(outbox.notifiedEpisodeIds, isEmpty);
     });
 
+    group('episodes already scheduled as notifications', () {
+      UserDataSnapshot snapshotScheduling(Set<int> scheduledEpisodeIds) =>
+          UserDataSnapshot(
+            catalogue: snapshot.catalogue,
+            watchHistory: snapshot.watchHistory,
+            newEpisodeAlerts: const [],
+            appInForeground: false,
+            notifiedEpisodeIds: const {},
+            scheduledEpisodeIds: scheduledEpisodeIds,
+          );
+
+      test('are not notified again', () async {
+        final notifications = <({int count, bool silent})>[];
+
+        await EpisodeCheckService.checkAndStore(
+          // Episode 2 of every show is eligible and scheduled.
+          snapshot:
+              snapshotScheduling({for (var id = 1; id <= 5; id++) id * 10 + 2}),
+          tmdbService: _TwoEpisodeStubTmdbService(),
+          outbox: outbox,
+          notify: (summary, {required silent}) async {
+            notifications.add((count: summary.episodeCount, silent: silent));
+            return true;
+          },
+        );
+
+        expect(notifications, isEmpty);
+        expect(outbox.notifiedEpisodeIds, isEmpty);
+      });
+
+      test('do not end up in the persisted notified ids', () async {
+        final notifications = <({int count, bool silent})>[];
+
+        await EpisodeCheckService.checkAndStore(
+          snapshot: snapshotScheduling({12}),
+          tmdbService: _TwoEpisodeStubTmdbService(),
+          outbox: outbox,
+          notify: (summary, {required silent}) async {
+            notifications.add((count: summary.episodeCount, silent: silent));
+            return true;
+          },
+        );
+
+        expect(notifications.last.count, 4);
+        expect(outbox.notifiedEpisodeIds, {22, 32, 42, 52});
+      });
+    });
+
     test('notifies when the foreground flag is stale', () async {
       final notifications = <({int count, bool silent})>[];
 

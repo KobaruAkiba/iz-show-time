@@ -172,7 +172,12 @@ class EpisodeCheckService {
       if (!snapshot.isAppOpenAt(DateTime.now())) {
         final eligible = episodesEligibleForSystemNotification(
           alerts: alerts,
-          alreadyNotifiedEpisodeIds: notified,
+          // Scheduled episodes get their own OS notification on the air date;
+          // they are not added to [notified], which is persisted.
+          alreadyNotifiedEpisodeIds: {
+            ...notified,
+            ...snapshot.scheduledEpisodeIds,
+          },
           catalogueEpisodeIds: catalogueEpisodeIds,
         );
         if (eligible.isNotEmpty) {
