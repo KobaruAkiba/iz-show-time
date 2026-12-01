@@ -1,3 +1,5 @@
+import 'episode_model.dart';
+
 /// Base TMDB `tv/{id}` fields needed by the new-episode check.
 class TvShowSummary {
   final int? numberOfSeasons;
@@ -10,12 +12,23 @@ class TvShowSummary {
   /// ISO date of TMDB `next_episode_to_air`, when known.
   final String? nextEpisodeAirDate;
 
+  /// TMDB `next_episode_to_air` in full; null when id, numbers or a valid air
+  /// date are missing.
+  final ({
+    int episodeId,
+    int seasonNumber,
+    int episodeNumber,
+    String name,
+    DateTime airDate,
+  })? nextEpisode;
+
   const TvShowSummary({
     this.numberOfSeasons,
     this.posterPath,
     this.averageEpisodeRuntimeMinutes,
     this.lastAiredEpisode,
     this.nextEpisodeAirDate,
+    this.nextEpisode,
   });
 
   factory TvShowSummary.fromTmdbJson(Map<String, dynamic> json) {
@@ -34,6 +47,7 @@ class TvShowSummary {
           : runTimes.reduce((a, b) => a + b) ~/ runTimes.length,
       lastAiredEpisode: _parseEpisodeRef(json['last_episode_to_air']),
       nextEpisodeAirDate: _parseAirDate(json['next_episode_to_air']),
+      nextEpisode: _parseNextEpisode(json['next_episode_to_air']),
     );
   }
 
@@ -53,5 +67,31 @@ class TvShowSummary {
     if (date is! String) return null;
     final trimmed = date.trim();
     return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static ({
+    int episodeId,
+    int seasonNumber,
+    int episodeNumber,
+    String name,
+    DateTime airDate,
+  })? _parseNextEpisode(Object? raw) {
+    if (raw is! Map) return null;
+    final id = raw['id'];
+    final season = raw['season_number'];
+    final episode = raw['episode_number'];
+    final airDateRaw = raw['air_date'];
+    if (id is! num || season is! num || episode is! num) return null;
+    if (airDateRaw is! String) return null;
+    final airDate = EpisodeModel.parseAirDate(airDateRaw.trim());
+    if (airDate == null) return null;
+    final name = raw['name'];
+    return (
+      episodeId: id.toInt(),
+      seasonNumber: season.toInt(),
+      episodeNumber: episode.toInt(),
+      name: name is String ? name : '',
+      airDate: airDate,
+    );
   }
 }
