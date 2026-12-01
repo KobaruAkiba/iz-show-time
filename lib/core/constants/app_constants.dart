@@ -56,6 +56,22 @@ class AppConstants {
   /// carry no time of day.
   static const int notificationRecentAirDays = 7;
 
+  /// Local hour at which an upcoming episode's notification is scheduled on
+  /// its air date (TMDB air dates carry no time of day).
+  static const int scheduledNotificationHour = 18;
+
+  /// Episodes airing further than this many calendar days away are not
+  /// scheduled yet; a later app open picks them up.
+  static const int scheduledNotificationHorizonDays = 30;
+
+  /// Cap on scheduled episode notifications: iOS keeps at most 64 pending
+  /// local notifications per app.
+  static const int maxScheduledEpisodeNotifications = 50;
+
+  /// Id of a scheduled episode notification is this base plus the episode id.
+  /// Id 1 stays reserved for the new-episodes summary notification.
+  static const int scheduledNotificationIdBase = 1000000000;
+
   /// First WorkManager run after registration (Android minimum ~15 minutes).
   static const int notificationCheckInitialDelayMinutes = 15;
 
